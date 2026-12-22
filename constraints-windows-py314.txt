@@ -22,7 +22,7 @@ packaging==26.3
 playwright==1.64.0
 pluggy==1.7.0
 pydantic==2.14.1
-pydantic-core==2.50.1
+pydantic-core==2.50.5
 pyee==14.0.0
 pygments==2.21.0
 pytest==9.1.1
