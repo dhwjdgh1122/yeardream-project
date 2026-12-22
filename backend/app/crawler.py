@@ -8,8 +8,11 @@ from bs4 import BeautifulSoup
 
 from .location import build_selector
 from .limits import AnalysisTimeout, Deadline
+from .network_policy import normalize_http_url, validate_public_url
 
 MAX_HTML_BYTES = 5 * 1024 * 1024
+MAX_REDIRECTS = 10
+REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 
 def extract_iframe_sources(html: str, page_url: str) -> List[str]:
@@ -33,15 +36,7 @@ def extract_iframe_sources(html: str, page_url: str) -> List[str]:
 
 
 def normalize_url(raw_url: str) -> str:
-    value = raw_url.strip()
-    if not value:
-        raise ValueError("URL is empty")
-    if "://" not in value:
-        value = "https://" + value
-    parsed = urlparse(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("URL must use HTTP or HTTPS and include a host")
-    return urldefrag(value)[0]
+    return normalize_http_url(raw_url)
 
 
 def same_domain(base_url: str, target_url: str) -> bool:
@@ -106,39 +101,59 @@ def non_readonly_link(url):
 
 def fetch_html(url: str, *, timeout_sec: float = 10.0, deadline: Deadline | None = None) -> Tuple[str, str]:
     headers = {"User-Agent": "Mozilla/5.0"}
-    timeout = min(timeout_sec, deadline.remaining()) if deadline else timeout_sec
-    with httpx.Client(follow_redirects=True, timeout=timeout) as client:
-        with client.stream("GET", url, headers=headers) as response:
-            response.raise_for_status()
-            media_type = response.headers.get('content-type', '').split(';')[0].strip().lower()
-            if media_type and media_type not in {'text/html', 'application/xhtml+xml'}:
-                raise ValueError(f'HTML 문서가 아닌 응답 제외: {media_type}')
-            if response.headers.get('content-disposition', '').lower().startswith('attachment'):
-                raise ValueError('첨부파일 응답은 HTML 수집에서 제외합니다.')
-            try:
-                content_length = int(response.headers.get('content-length', '0'))
-            except ValueError:
-                content_length = 0
-            if content_length > MAX_HTML_BYTES:
-                raise ValueError('HTML 수집 크기 한도(5 MiB)를 초과한 응답입니다.')
-            chunks = []
-            total_bytes = 0
-            for chunk in response.iter_bytes():
-                if deadline:
-                    deadline.check()
-                total_bytes += len(chunk)
-                if total_bytes > MAX_HTML_BYTES:
-                    raise ValueError('HTML 수집 크기 한도(5 MiB)를 초과한 응답입니다.')
-                if not chunks and chunk.startswith((b'%PDF-', b'PK\x03\x04', b'\x89PNG', b'\xff\xd8\xff')):
-                    raise ValueError('HTML이 아닌 파일 응답은 제외합니다.')
-                chunks.append(chunk)
+    # Never inherit a proxy from the environment or follow a redirect before its
+    # destination has passed the same public-address policy as the first URL.
+    with httpx.Client(follow_redirects=False, trust_env=False, timeout=timeout_sec) as client:
+        current_url = url
+        for hop in range(MAX_REDIRECTS + 1):
             if deadline:
                 deadline.check()
-            # iter_bytes already decompresses the body; retain only encoding headers.
-            decoded = httpx.Response(200, content=b"".join(chunks), headers={
-                "Content-Type": response.headers.get("Content-Type", ""),
-            })
-            return decoded.text, str(response.url)
+            current_url = validate_public_url(current_url)
+            timeout = min(timeout_sec, deadline.remaining()) if deadline else timeout_sec
+            with client.stream("GET", current_url, headers=headers, timeout=timeout) as response:
+                if response.status_code in REDIRECT_STATUSES:
+                    location = response.headers.get('location')
+                    if not location:
+                        raise ValueError('Redirect response has no Location header')
+                    if hop == MAX_REDIRECTS:
+                        raise ValueError('Too many redirects')
+                    current_url = urljoin(current_url, location)
+                    continue
+                return _read_html_response(response, deadline)
+    raise ValueError('Too many redirects')
+
+
+def _read_html_response(response, deadline):
+    response.raise_for_status()
+    media_type = response.headers.get('content-type', '').split(';')[0].strip().lower()
+    if media_type and media_type not in {'text/html', 'application/xhtml+xml'}:
+        raise ValueError(f'HTML 문서가 아닌 응답 제외: {media_type}')
+    if response.headers.get('content-disposition', '').lower().startswith('attachment'):
+        raise ValueError('첨부파일 응답은 HTML 수집에서 제외합니다.')
+    try:
+        content_length = int(response.headers.get('content-length', '0'))
+    except ValueError:
+        content_length = 0
+    if content_length > MAX_HTML_BYTES:
+        raise ValueError('HTML 수집 크기 한도(5 MiB)를 초과한 응답입니다.')
+    chunks = []
+    total_bytes = 0
+    for chunk in response.iter_bytes():
+        if deadline:
+            deadline.check()
+        total_bytes += len(chunk)
+        if total_bytes > MAX_HTML_BYTES:
+            raise ValueError('HTML 수집 크기 한도(5 MiB)를 초과한 응답입니다.')
+        if not chunks and chunk.startswith((b'%PDF-', b'PK\x03\x04', b'\x89PNG', b'\xff\xd8\xff')):
+            raise ValueError('HTML이 아닌 파일 응답은 제외합니다.')
+        chunks.append(chunk)
+    if deadline:
+        deadline.check()
+    # iter_bytes already decompresses the body; retain only encoding headers.
+    decoded = httpx.Response(200, content=b"".join(chunks), headers={
+        "Content-Type": response.headers.get("Content-Type", ""),
+    })
+    return decoded.text, str(response.url)
 
 
 @dataclass(frozen=True)

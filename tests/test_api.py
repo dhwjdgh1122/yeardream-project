@@ -7,7 +7,7 @@ from backend.app import crawler, main
 
 
 def test_health_and_frontend_are_served():
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         assert client.get('/api/health').json() == {'status': 'ok'}
         response = client.get('/')
         assert response.status_code == 200
@@ -30,7 +30,7 @@ def test_analyze_collects_linked_pages_and_saves_matching_result(monkeypatch, tm
     monkeypatch.setattr(crawler, 'fetch_html', fetch)
     output = tmp_path / 'result.json'
     monkeypatch.setattr(main, 'result_path', output)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com'})
 
     assert response.status_code == 200, response.text
@@ -53,7 +53,7 @@ def test_analyze_collects_linked_pages_and_saves_matching_result(monkeypatch, tm
 def test_analyze_clean_page_returns_empty_findings(monkeypatch, tmp_path):
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kwargs: ('<p>Clean</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com'})
     assert response.status_code == 200
     assert response.json()['result_json']['findings'] == []

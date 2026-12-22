@@ -1,23 +1,29 @@
 """Run real Edge checks against a temporary local server (requires Playwright)."""
 
 import json
+import io
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from playwright.sync_api import sync_playwright
 from browser_jobs import ui_job_result
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.app import main
+from backend.app import browser as rendered_browser, crawler, main, network_policy
 from backend.app.evaluation import evaluate_capture
+from scripts import validate_site
 
 
 DOCUMENTS = {
@@ -105,9 +111,23 @@ DOCUMENTS = {
 
 def run():
     fixture_app = FastAPI()
+    blocked_probe_requests = []
+
+    @fixture_app.get('/network-policy-denied')
+    def denied_probe():
+        blocked_probe_requests.append(True)
+        return HTMLResponse('<p>This private endpoint must never be fetched.</p>')
 
     @fixture_app.get('/fixtures/{name}', response_class=HTMLResponse)
     def fixture(name: str):
+        if name == 'redirect-policy':
+            return RedirectResponse('/network-policy-denied', status_code=302)
+        if name == 'network-policy':
+            return HTMLResponse('''<!doctype html><p>Public fixture content</p>
+                <iframe src="/network-policy-denied"></iframe>
+                <iframe src="/fixtures/redirect-policy"></iframe>
+                <script src="/network-policy-denied"></script>
+                <script>fetch('/network-policy-denied').catch(() => {});</script>''')
         return (HTMLResponse(DOCUMENTS[name], media_type='text/css' if name == 'css-rules' else 'text/html')
                 if name in DOCUMENTS else HTMLResponse('', status_code=404))
 
@@ -119,7 +139,31 @@ def run():
     thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
     original_result_path = main.result_path
     original_history_path = main.history_path
-    with tempfile.TemporaryDirectory(prefix='yeardream-browser-') as temporary:
+    fixture_origin = urlsplit(base)
+
+    class DiagnosticRenderer(rendered_browser.BrowserRenderer):
+        def __enter__(self):
+            try:
+                return super().__enter__()
+            except rendered_browser.BrowserUnavailable:
+                # API responses deliberately omit implementation details; retain
+                # the original chained failure in this local test's output.
+                traceback.print_exc()
+                raise
+
+    def allow_owned_fixture(address):
+        """Test-process-only permission for this temporary server's fixtures."""
+        normalized = network_policy.normalize_http_url(address)
+        parsed = urlsplit(normalized)
+        if ((parsed.scheme, parsed.netloc) == (fixture_origin.scheme, fixture_origin.netloc)
+                and (parsed.path.startswith('/fixtures/') or parsed.path == '/favicon.ico')):
+            return normalized
+        return network_policy.validate_public_url(address)
+
+    with (tempfile.TemporaryDirectory(prefix='yeardream-browser-') as temporary,
+          patch.object(crawler, 'validate_public_url', allow_owned_fixture),
+          patch.object(rendered_browser, 'validate_public_url', allow_owned_fixture),
+          patch.object(main, 'BrowserRenderer', DiagnosticRenderer)):
         main.result_path = Path(temporary) / 'result.json'
         main.history_path = Path(temporary) / 'history.sqlite3'
         try:
@@ -343,13 +387,19 @@ def run():
                     download_json(computed, 'computed-styles')
                     # Save styles with HTML and replay offline using independently specified labels.
                     capture_dir = Path(temporary) / 'computed-capture'
-                    captured = subprocess.run(
-                        [sys.executable, '-B', 'scripts/validate_site.py', 'capture',
-                         base + '/fixtures/computed', '--output', str(capture_dir), '--mode', 'browser'],
-                        cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
-                        timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-                    )
-                    assert captured.returncode == 0, captured.stderr
+                    def capture_fixture():
+                        output = io.StringIO()
+                        with (patch.object(sys, 'argv', ['validate_site.py', 'capture',
+                              base + '/fixtures/computed', '--output', str(capture_dir), '--mode', 'browser']),
+                              redirect_stdout(output)):
+                            status = validate_site.run()
+                        return status, output.getvalue()
+
+                    # Playwright's synchronous API needs its own worker thread;
+                    # keep the test-only fixture permission in this process.
+                    with ThreadPoolExecutor(max_workers=1) as executor:
+                        captured_status, captured_output = executor.submit(capture_fixture).result(timeout=30)
+                    assert captured_status == 0, captured_output
                     labels_path = capture_dir / 'labels.json'
                     labels = json.loads(labels_path.read_bytes())
                     labels.update(complete=True, policy='Synthetic computed-style features only, not ad verdicts')
@@ -397,12 +447,17 @@ def run():
                     screenshot.parent.mkdir(exist_ok=True)
                     page.screenshot(path=str(screenshot), full_page=True)
                     download_json(policy, 'policy-selected')
+                    security = analyze('network-policy')
+                    assert any('public Internet' in warning for warning in security['warnings']), security
+                    assert any('리다이렉트' in warning for warning in security['warnings']), security
+                    assert blocked_probe_requests == [], blocked_probe_requests
                     print(f'Browser checks passed: Edge {browser.version}; UI, filters, partial results, failure recovery, empty results')
                     print('Dynamic checks passed: static=0/browser=11; fetched comments, runtime links/depth, live repeated/nested frames, scripted srcdoc/about:blank, locations, file, JS/frame failure warnings, 502/504 preservation')
                     print('Download checks passed: filename, UTF-8 without BOM, full/filtered/partial/empty/static/dynamic results, per-page retention, failure disabled')
                     print('Content checks passed: promotion candidates, education exclusion, category filters, separate full download, original result schema')
                     print('Computed styles passed: classes, external CSS, solid background, inherited hiding/font, negative geometry, visible overrides/shadow/stroke, styled iframe, saved offline replay')
                     print('Submission policy passed: 4 attributed promotions, 3 review findings, laughter excluded, readable cards, collapsed JSON, original evidence/downloads')
+                    print('Network policy passed: private frame/script/fetch and redirect target received zero requests')
         finally:
             server.should_exit = True
             thread.join(timeout=10)

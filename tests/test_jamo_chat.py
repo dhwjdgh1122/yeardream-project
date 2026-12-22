@@ -25,7 +25,7 @@ def test_laughter_does_not_suppress_css_or_split_inline_promotion(monkeypatch, t
     html = '<p style="opacity:0">ㅋㅋ</p><p><span>ㅋ</span>ㅏㅈㅣㄴㅗ 보너스 ㅎㅎ</p>'
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kwargs: (html, url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         data = client.post('/api/analyze', json={'url': 'https://example.test'}).json()
         schema = client.get('/openapi.json').json()
     assert {item['technique'] for item in data['result_json']['findings']} == {'JAMO'}

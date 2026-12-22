@@ -140,7 +140,7 @@ def test_browser_startup_failure_preserves_previous_file(monkeypatch, tmp_path, 
     output = tmp_path / 'result.json'
     output.write_text('previous', encoding='utf-8')
     monkeypatch.setattr(main, 'result_path', output)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com', 'collection_mode': 'browser'})
     assert response.status_code == status
     assert output.read_text(encoding='utf-8') == 'previous'
@@ -158,7 +158,7 @@ def test_browser_api_saves_runtime_results_and_closes_renderer(monkeypatch, tmp_
 
     monkeypatch.setattr(main, 'BrowserRenderer', lambda *args: Renderer())
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={
             'url': 'https://example.com', 'collection_mode': 'browser', 'max_depth': 0,
         })
@@ -174,6 +174,6 @@ def test_browser_api_saves_runtime_results_and_closes_renderer(monkeypatch, tmp_
 ])
 def test_invalid_render_options_are_rejected(options, monkeypatch):
     monkeypatch.setattr(crawler, 'fetch_html', lambda *args, **kwargs: pytest.fail('Invalid options must not fetch'))
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com', **options})
     assert response.status_code == 422

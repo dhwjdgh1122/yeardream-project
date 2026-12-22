@@ -1,4 +1,6 @@
 import json
+import io
+from contextlib import redirect_stdout
 import subprocess
 import sys
 import threading
@@ -139,7 +141,7 @@ def test_failed_collection_cannot_be_scored_as_clean(monkeypatch, tmp_path):
         evaluate_capture(output)
 
 
-def test_cli_capture_and_offline_evaluate_against_local_http(tmp_path):
+def test_cli_capture_and_offline_evaluate_against_local_http(tmp_path, monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             raw = '<p id="ad" style="opacity:0">Local fixture</p>'.encode('utf-8')
@@ -164,9 +166,24 @@ def test_cli_capture_and_offline_evaluate_against_local_http(tmp_path):
                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
     try:
-        result = invoke('capture', url, '--output', str(output))
-        assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)['predictions'] == 1
+        # Permit only this test-owned HTTP server inside this process. Production
+        # CLI/API have no flag or environment variable that bypasses URL policy.
+        from scripts import validate_site
+        from backend.app.network_policy import validate_public_url
+
+        def allow_fixture_only(address):
+            if address == url:
+                return address
+            return validate_public_url(address)
+
+        with monkeypatch.context() as fixture_patch:
+            fixture_patch.setattr(crawler, 'validate_public_url', allow_fixture_only)
+            fixture_patch.setattr(sys, 'argv', ['validate_site.py', 'capture', url, '--output', str(output)])
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                returncode = validate_site.run()
+        assert returncode == 0
+        assert json.loads(stdout.getvalue())['predictions'] == 1
     finally:
         server.shutdown()
         server.server_close()

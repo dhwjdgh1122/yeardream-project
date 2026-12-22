@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "topic": "TOPIC",
+    "entry_url": "https://example.com/",
+    "started_at": "2026-12-22T00:00:00+00:00",
+    "finished_at": "2026-12-22T00:00:01+00:00",
+    "elapsed_sec": 1.0,
+    "tool_version": "YearDream-0.1.0"
+  },
+  "findings": []
+}

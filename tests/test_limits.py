@@ -2,9 +2,14 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import crawler, limits, main
+from backend.app import crawler, limits, main, network_policy
 from backend.app.detection import detect_page
 from backend.app.content import detect_content
+
+
+@pytest.fixture(autouse=True)
+def public_mock_dns(monkeypatch):
+    monkeypatch.setattr(network_policy, '_resolve_addresses', lambda *args: ['8.8.8.8'])
 
 
 @pytest.fixture
@@ -103,7 +108,7 @@ def test_timeout_before_detection_returns_504_without_overwriting(monkeypatch, t
     output = tmp_path / 'result.json'
     output.write_text('previous', encoding='utf-8')
     monkeypatch.setattr(main, 'result_path', output)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com', 'total_timeout_sec': 1})
     assert response.status_code == 504
     assert output.read_text(encoding='utf-8') == 'previous'
@@ -122,7 +127,7 @@ def test_timeout_after_completed_page_returns_partial_findings(monkeypatch, tmp_
 
     monkeypatch.setattr(main, 'assess_findings', assess)
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com', 'total_timeout_sec': 1})
     assert response.status_code == 200
     assert len(response.json()['findings']) == 1
@@ -132,7 +137,7 @@ def test_timeout_after_completed_page_returns_partial_findings(monkeypatch, tmp_
 def test_depth_limit_is_reported_by_api(monkeypatch, tmp_path):
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kwargs: ('<a href="/child">Child</a>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com', 'max_depth': 0})
     assert response.status_code == 200
     assert len(response.json()['crawled_pages']) == 1
@@ -141,7 +146,7 @@ def test_depth_limit_is_reported_by_api(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize('options', [{'max_depth': -1}, {'max_depth': 21}, {'total_timeout_sec': 0}, {'total_timeout_sec': 1801}])
 def test_invalid_limit_options_are_rejected(options):
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com', **options})
     assert response.status_code == 422
 

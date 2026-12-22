@@ -24,7 +24,7 @@ def test_match_normalization_retains_original_ranges(text, expected):
 def analyze_html(monkeypatch, tmp_path, html):
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kw: (html, url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.test'})
     assert response.status_code == 200, response.text
     data = response.json()
@@ -84,7 +84,7 @@ def test_policy_timeout_preserves_both_files(monkeypatch, tmp_path):
     def expired(*args, **kwargs):
         raise AnalysisTimeout('Submission policy expired')
     monkeypatch.setattr(main, 'assess_findings', expired)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         assert client.post('/api/analyze', json={'url': 'https://example.test'}).status_code == 504
     assert all((tmp_path / name).read_text(encoding='utf-8') == 'previous' for name in ('result.json', 'result_extra.json'))
 

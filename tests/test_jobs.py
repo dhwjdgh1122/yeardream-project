@@ -27,7 +27,7 @@ def test_live_progress_cancel_returns_only_completed_documents(monkeypatch, tmp_
         return '<p style="opacity:0">카지노 가입 보너스</p><a href="/slow">Slow</a><a href="/later">Later</a>', url
     monkeypatch.setattr(crawler, 'fetch_html', fetch)
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/jobs', json={'url': 'https://example.com'})
         assert response.status_code == 202
         job_id = response.json()['id']
@@ -64,7 +64,7 @@ def test_cancel_before_first_analysis_keeps_previous_results(monkeypatch, tmp_pa
     path = tmp_path / 'result.json'
     path.write_text('previous', encoding='utf-8')
     monkeypatch.setattr(main, 'result_path', path)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         job_id = client.post('/api/jobs', json={'url': 'https://example.com'}).json()['id']
         try:
             assert started.wait(2)
@@ -80,7 +80,7 @@ def test_cancel_before_first_analysis_keeps_previous_results(monkeypatch, tmp_pa
 def test_completed_and_failed_jobs_and_invalid_limits(monkeypatch, tmp_path):
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kw: ('<p>OK</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         assert client.get('/api/jobs/missing').status_code == 404
         assert client.post('/api/jobs/missing/cancel').status_code == 404
         for field, value in [('max_pages', 0), ('max_pages', 1001), ('max_depth', 21), ('total_timeout_sec', 1801)]:
@@ -101,7 +101,7 @@ def test_completed_and_failed_jobs_and_invalid_limits(monkeypatch, tmp_path):
 def test_in_memory_job_results_are_bounded(monkeypatch, tmp_path):
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kw: ('<p>OK</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         ids = []
         for _ in range(21):
             ids.append(client.post('/api/jobs', json={'url': 'https://example.com', 'max_pages': 1}).json()['id'])

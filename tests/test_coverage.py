@@ -10,7 +10,7 @@ def test_main_entry_reports_known_board_not_visited_at_eight_contexts(monkeypatc
     html = ''.join(f'<a href="/about-{i}">About</a>' for i in range(7)) + '<a href="/board">Board</a>'
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kw: (html if url == root else '<p>About</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': root})
     assert response.status_code == 200
     data = response.json()
@@ -34,7 +34,7 @@ def test_collected_and_analyzed_are_distinct_when_detection_times_out(monkeypatc
         return []
     monkeypatch.setattr(main, 'detect_page', detect)
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         data = client.post('/api/analyze', json={'url': pages[0]['url']}).json()
     assert data['coverage']['collected_documents'] == 2
     assert data['coverage']['analyzed_documents'] == data['coverage']['failed_documents'] == 1

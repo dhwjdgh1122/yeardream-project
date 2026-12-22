@@ -18,7 +18,7 @@ def analyze(client, monkeypatch, tmp_path):
 
 
 def test_saved_analysis_survives_store_restart_and_review_does_not_change_outputs(monkeypatch, tmp_path):
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         data = analyze(client, monkeypatch, tmp_path)
         assert data['analysis_id']
         original = (tmp_path / 'result.json').read_bytes()
@@ -45,7 +45,7 @@ def test_saved_analysis_survives_store_restart_and_review_does_not_change_output
 
 def test_history_failure_preserves_analysis_and_downloads(monkeypatch, tmp_path):
     monkeypatch.setattr(main, 'history_path', tmp_path)  # A directory is not a database.
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         data = analyze(client, monkeypatch, tmp_path)
         assert data['analysis_id'] is None
         assert any('이력을 저장하지 못했습니다' in warning for warning in data['warnings'])
@@ -54,7 +54,7 @@ def test_history_failure_preserves_analysis_and_downloads(monkeypatch, tmp_path)
 
 
 def test_missing_history_and_invalid_review(monkeypatch, tmp_path):
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         assert client.get('/api/history/missing').status_code == 404
         data = analyze(client, monkeypatch, tmp_path)
         base = f"/api/history/{data['analysis_id']}/candidates/feature-1/reviews"
@@ -95,16 +95,17 @@ def test_snapshot_tampering_and_future_schema_are_rejected(tmp_path):
 
 def test_failed_capture_is_not_saved(monkeypatch, tmp_path):
     monkeypatch.setattr(main, 'crawl_site', lambda *a, **kw: [{'url': 'x', 'error': 'failed'}])
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         assert client.post('/api/analyze', json={'url': 'https://example.com'}).status_code == 502
         assert client.get('/api/history').json()['total'] == 0
 
 
 def test_history_is_not_exposed_through_cross_origin_cors():
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.get('/api/history', headers={'Origin': 'https://unrelated.example'})
+        assert response.status_code == 403
         assert 'access-control-allow-origin' not in response.headers
         response = client.options('/api/history/id/candidates/item/reviews', headers={
             'Origin': 'https://unrelated.example', 'Access-Control-Request-Method': 'POST',
             'Access-Control-Request-Headers': 'content-type'})
-        assert response.status_code == 400
+        assert response.status_code == 403

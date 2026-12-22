@@ -6,7 +6,6 @@ from threading import Lock
 from typing import Any, Dict, List
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from .crawler import crawl_site
@@ -21,16 +20,11 @@ from .paths import output_root, resource_root, history_database_path
 from .history import HistoryStore
 from .coverage import build_coverage
 from .jobs import AnalysisJobs, JobBusy
+from .local_access import LocalAccessMiddleware
 
 app = FastAPI(title="YearDream Illegal Ad Detection API", version="0.1.0")
 
-app.add_middleware(
-    CORSMiddleware,
-    # Local review records are only exposed to the bundled same-origin UI.
-    allow_origins=[],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(LocalAccessMiddleware)
 
 project_root = resource_root()
 frontend_dir = project_root / "frontend" / "static"
@@ -271,4 +265,5 @@ def serve_index() -> FileResponse:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("backend.app.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("backend.app.main:app", host="127.0.0.1", port=8000,
+                reload=False, proxy_headers=False)

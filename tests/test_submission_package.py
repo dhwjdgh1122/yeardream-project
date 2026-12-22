@@ -17,7 +17,9 @@ def inputs(tmp_path):
     root, bundle = tmp_path / 'source', tmp_path / 'bundle'
     names = sorted(package.REQUIRED_SOURCE | {'backend/app/rendered_snapshot.js',
                     'backend/app/evaluation.py', '.gitignore', '.env', 'result.json',
-                    '.validation/private.html', 'tests/fixtures/example.json'})
+                    '.validation/private.html', 'tests/fixtures/example.json',
+                    'LICENSE', 'SECURITY.md', 'examples/result-empty.json',
+                    'history.sqlite3', '.env.production', '.github/workflows/ci.yml'})
     for name in names:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,6 +64,11 @@ def test_candidate_contains_runtime_source_docs_and_pending_status(inputs):
         paths = archive.namelist()
         assert 'YearDream-source/backend/app/main.py' in paths
         assert 'YearDream-source/tests/fixtures/example.json' in paths
+        assert 'YearDream-source/examples/result-empty.json' in paths
+        assert 'YearDream-source/LICENSE' in paths
+        assert 'YearDream-source/SECURITY.md' in paths
+        assert 'YearDream-source/.github/workflows/ci.yml' in paths
+        assert not any(name.endswith('.sqlite3') for name in paths)
         assert not any('.env' in name or '.validation' in name or name.endswith('result.json') for name in paths)
         assert archive.read('YearDream-source/run_app.py') == (root / 'run_app.py').read_bytes()
     with zipfile.ZipFile(result['zip']) as archive:

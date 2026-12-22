@@ -4,6 +4,8 @@ __pycache__/
 .venv/
 venv/
 .env
+.env.*
+!.env.example
 .validation/
 .DS_Store
 build/
@@ -12,3 +14,15 @@ dist/
 *.sqlite3-journal
 *.sqlite3-wal
 *.sqlite3-shm
+.idea/
+.vscode/
+.ruff_cache/
+.mypy_cache/
+.uv-cache/
+htmlcov/
+.coverage
+coverage.xml
+/*.log
+/result.json
+/result_extra.json
+/content-candidates.json

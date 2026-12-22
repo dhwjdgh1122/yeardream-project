@@ -4,13 +4,13 @@
 
 이 문서는 **현재 구현의 아키텍처·수집/탐지·API·location·결과 데이터 계약과 향후 확장 방향**을 설명합니다. 대상 독자는 구현 구조와 기술적 동작을 확인하는 개발자·검토자입니다. 기술이 구현되어 있다는 설명은 실사이트 전수 검증이나 정확도 보장이 아닙니다.
 
-공식 요구·평가/제출 조건과 기능별 입력/처리/출력/예외는 [요구사항정의서](요구사항정의서.md), 설치·실행·도구 명령은 [README](README.md), 현재 검사 결과·사용자 확인·알려진 문제는 [project.md](project.md), 작업 방식은 [project-guide.md](project-guide.md)를 따릅니다. 화면 배치·상태별 제어는 [화면설계서](docs/SCREEN_DESIGN.md), 물리 테이블·키·ERD는 [DB 설계서](docs/DATABASE_DESIGN.md)가 기준이며 여기서는 요약과 연결만 제공합니다.
+공식 요구·평가/제출 조건과 기능별 입력/처리/출력/예외는 [요구사항정의서](요구사항정의서.md), 설치·실행은 [README](README.md), 현재 확인 범위는 [project.md](project.md)를 따릅니다. 화면 배치와 DB 물리 구조는 [화면설계서](docs/SCREEN_DESIGN.md)·[DB 설계서](docs/DATABASE_DESIGN.md), 변경·검증 원칙은 [CONTRIBUTING](CONTRIBUTING.md)에 정리했습니다.
 
 공통 목표는 입력 URL에서 하위 페이지·게시글·댓글·iframe을 탐색해 필수4종 특징과 관련 홍보를 구분하고 정확한 위치·원문·결과 파일을 제공하는 것입니다. 현재 제품은 로컬 단일 사용자 도구이며 외부 AI API·생성 모델·RAG는 사용하지 않습니다. PDF의 공식 표/예시와 자체 구현 정책은 구분합니다. 별도 공식 JSON Schema 파일이 제공된 것으로 표현하지 않습니다.
 
-## 2. 역할과 개발 우선순위
+## 2. 실행 범위와 문서 기준
 
-사용자1명이 구현·분석·판정 기준·정답 검수를 담당하고 에이전트가 돕습니다. 작업 승인·변경 범위·검증 선택·설명 방식은 project-guide.md를, 현재 남은 일은 project.md를 따릅니다. 아래 기술 규격은 다음 개발을 자동 승인하는 목록이 아닙니다.
+로컬 단일 사용자 도구의 현재 기술 계약을 설명합니다. 공모전의 공식 요구와 자체 구현 정책을 구분하며, 과거 배포본의 동작은 [개발 이력](docs/history/DEVELOPMENT_2026-10.md)을 참고합니다. 새 기능 구상은 마지막의 보류 로드맵으로 분리합니다.
 
 ## 3. 구조
 
@@ -39,7 +39,7 @@ Python·FastAPI·Uvicorn·httpx·BeautifulSoup4·html5lib·HTML/JavaScript를 �
 | 화면 | frontend/static/index.html, history.html: 분석·이력/검토 UI |
 | 오프라인 검수 | evaluation.py, review.py, review_inventory.py, validation_suite.py 및 scripts의 관련 CLI |
 
-Result Builder는 result.py로 분리되어 있습니다. 기존 root result.json은 과거 산출물일 수 있으므로 최신 분석 성공의 증거로 사용하지 않습니다.
+Result Builder는 result.py로 분리되어 있습니다. 실행으로 생성한 result.json은 다음 성공 분석에서 갱신되며, [합성 출력 예시](examples/README.md)는 실제 분석 성공의 증거가 아닙니다.
 
 ### 로컬 이력 저장
 
@@ -51,7 +51,13 @@ DB는 실행 폴더가 아닌 LOCALAPPDATA/YearDream/history.sqlite3에 두고, 
 
 `run_app.py`는 소스/Windows 실행 파일 공통 진입점입니다. 쓰기 가능한 결과 경로를 확인하고 127.0.0.1 소켓을 먼저 확보한 다음 단일 Uvicorn 서버를 실행합니다. 서버 준비 후 기본 브라우저를 열며 `--no-browser`로 생략할 수 있습니다. 기본 포트 8000, `--port`로 변경하며 0이면 자동 선택합니다. GPU·외부 AI API는 필요하지 않습니다.
 
-`backend/app/paths.py`는 frontend/static 리소스의 번들 경로와 출력 경로를 구분합니다. 소스 실행은 프로젝트 루트, PyInstaller frozen 실행은 sys.executable의 부모 폴더에 결과 두 파일을 저장합니다. rendered_snapshot.js는 기존 browser.py 옆에 포함합니다. PyInstaller 6.22.3의 onedir 방식으로 Playwright 드라이버와 Python 런타임을 포함하고 설치된 Edge를 사용합니다. 빌드 스크립트는 새 출력 폴더·ZIP·소스/배포 해시 매니페스트·설명서 사본을 만듭니다. 기존 결과·실제 캡처·가상환경은 배포하지 않습니다. 코드 서명·설치 프로그램·자동 업데이트는 미구현입니다. 다른 PC 정상 작동 사용자 보고와 버전별 상세 검증은 project.md에서 구분합니다. 실행/빌드 방법과 결과 경로는 docs의 두 설명서를 따릅니다.
+`backend/app/paths.py`는 frontend/static 리소스의 번들 경로와 출력 경로를 구분합니다. 소스 실행은 프로젝트 루트, PyInstaller frozen 실행은 sys.executable의 부모 폴더에 결과 두 파일을 저장합니다. rendered_snapshot.js는 browser.py 옆에 포함합니다. PyInstaller onedir 방식으로 Playwright 드라이버와 Python 런타임을 포함하고 설치된 Edge를 사용합니다. 빌드 스크립트는 새 출력 폴더·ZIP·소스/배포 해시 매니페스트·설명서 사본을 만듭니다. 기존 결과·실제 캡처·가상환경은 배포하지 않습니다. 코드 서명·설치 프로그램·자동 업데이트는 미구현입니다. 버전은 requirements와 constraints를, 실행·빌드 방법은 [빌드 설명서](docs/BUILD_MANUAL.md)를 따릅니다.
+
+### 로컬 요청과 공개 목적지
+
+서버는 loopback에 바인딩하고 프록시 헤더를 신뢰하지 않습니다. Host는 127.0.0.1·localhost·[::1]만 허용하며, Origin이 있는 요청은 서버의 scheme·hostname·port와 일치해야 합니다. API의 Fetch Metadata와 Referer도 검사합니다. 헤더 없는 로컬 CLI를 허용하므로 같은 PC의 다른 사용자·프로세스를 인증으로 격리하는 구조는 아닙니다.
+
+분석 목적지는 공개 HTTP(S) 주소로 제한하고 요청 전에 IP·DNS 결과를 확인합니다. 정적 수집은 리디렉션 각 단계에도 같은 정책을 적용합니다. 동적 수집은 HTTP 리디렉션을 차단하고 최종 공개 URL의 직접 입력을 안내합니다. POST·WebSocket에 의존하는 콘텐츠는 누락될 수 있습니다. 세부 보장과 제한은 [SECURITY.md](SECURITY.md)를 기준으로 확인합니다.
 
 ## 4. 수집 규격
 
@@ -68,7 +74,7 @@ URL 검증·정규화 → Queue → 페이지 수집 → DOM 분석 → 하위 �
 
 동적 모드는 요청마다 새 Edge 컨텍스트를 열고 일반 페이지를 DOMContentLoaded까지 이동한 뒤 기본 500ms를 추가 대기합니다. 기존 개인 프로필은 사용하지 않으며 팝업은 닫고 Service Worker는 차단합니다. JS가 만든 본문·fetch 댓글·링크·iframe과 실행된 srcdoc/about:blank의 DOM을 읽습니다. iframe은 URL로 다시 열지 않고 원래 부모 안의 실제 Frame을 읽으므로 동일 src라도 부모가 수정한 삽입별 상태를 유지합니다. 프레임을 모두 처리한 뒤 다음 일반 페이지로 이동합니다. 스냅샷은 문서별 순차 수집이며 전체 프레임 트리의 원자적 고정본이 아닙니다.
 
-동적 iframe의 현재 URL이 범위 밖이면 제외하며 src가 있으나 아직 about:blank인 프레임은 frame_not_loaded, 분리·접근 실패는 frame_unavailable로 알립니다. HTTP 400 이상 문서는 실패로 처리하고 페이지 JavaScript 예외는 warnings로 반환합니다. 프레임 깊이와 문서 수는 읽는 DOM 컨텍스트를 제한하며 브라우저가 이미 로딩하는 리소스·외부 요청의 차단 또는 총 요청 수 제한을 뜻하지 않습니다. 종료·오류 시 브라우저와 드라이버를 정리합니다.
+동적 iframe의 현재 URL이 범위 밖이면 제외하며 src가 있으나 아직 about:blank인 프레임은 frame_not_loaded, 분리·접근 실패는 frame_unavailable로 알립니다. HTTP 400 이상 문서는 실패로 처리하고 페이지 JavaScript 예외는 warnings로 반환합니다. 프레임 깊이와 문서 수는 읽는 DOM 컨텍스트를 제한하며 브라우저의 전체 리소스 요청 수 제한은 아닙니다. 공개 목적지 검사와 네트워크 제한은 별도 보안 정책입니다. 종료·오류 시 브라우저와 드라이버를 정리합니다.
 
 사용 API의 기준은 Playwright 공식 문서의 [Page.goto](https://playwright.dev/python/docs/api/class-page#page-goto), [Frame.content](https://playwright.dev/python/docs/api/class-frame#frame-content), [BrowserType.launch](https://playwright.dev/python/docs/api/class-browsertype#browser-type-launch)를 참조합니다.
 
@@ -284,7 +290,7 @@ UI는 같은 서버의 /api/jobs를 상대경로로 호출하고 약500ms 간격
 - 통합/UI: URL부터 파일·화면·필터 전체 복귀·다운로드 일치.
 - 평가: 대조한 PDF 조건에 따른 요구사항정의서 NFR의 실제 대상 환경·배포 검증.
 
-작은 기능 → 실행 → 예상 결과·회귀 확인 → 진행 기록 갱신 순으로 개발합니다. 기존 코드를 검토 없이 삭제하거나 프로젝트 전체를 재생성하지 않습니다. Git 기록 여부와 기능 검증은 구분합니다.
+검사 선택·변경 기록의 공통 원칙은 [CONTRIBUTING](CONTRIBUTING.md), 실행 환경과 명령은 [검증 안내](docs/VALIDATION.md)를 따릅니다.
 
 사이트 검증 도구는 수집(capture)과 정답 비교(evaluate)를 분리합니다. capture는 원본/렌더링 HTML과 컨텍스트·시각·설정·해시·코드/패키지 버전·탐지 후보·수집 경고를 기록하고 후보 정답은 미검토로 생성합니다. evaluate는 저장된 HTML을 현재 탐지기로 다시 분석합니다. HTML 및 capture 해시로 입력을 확인하고, 정답 selector를 해당 문서·프레임의 실제 요소로 재식별합니다. 같은 요소를 가리키는 다른 selector는 같은 정답으로 처리합니다.
 
@@ -320,13 +326,13 @@ content suite의 `prediction_repetition`은 예측의 범주+정확한 source_te
 
 새 출력 폴더의 result.json과 함께 정확한 검토 원본 사본 및 review-audit.json(수집/검토/결과/현재 코드 해시, 자동 평가, 포함·제외·미검토 수)을 보존합니다. 해시는 변조 확인용이며 전자서명이나 쓰기 방지는 아닙니다. 검토 완료는 재현된 검출 목록에만 한정됩니다. 기존 content-labels.json의 내용 정답·법적 판단 메모를 자동 전환하지 않으며 특징/내용 정확도 지표도 변경하지 않습니다. 이 CLI에는 검토UI·누락 요소 추가·내용 분류 검토·여러 파일의 원자적 저장이 없습니다. /history의 DB 내용 분류 검토와 별개입니다. 실행법은 README를 따릅니다.
 
-실행 명령은README, 날짜별 입력·검수 수치·원본/보고서 근거는project.md와docs/VALIDATION.md에 기록합니다. 같은 실행 수치를 여러 문서의 현재 현황으로 복사하지 않습니다.
+평가 CLI의 실행 순서는 [오프라인 평가 안내](docs/EVALUATION.md), 날짜별 입력·검수 수치·원본/보고서 근거는 [과거 검수 기록](docs/history/VALIDATION_2026-10.md)을 참고합니다. 최신 확인 범위는 project.md에서 관리합니다.
 
 ## 10. 미확정 사항·선택 기능
 
 현재 정한 구현 정책과 아직 검증하지 않은 범위를 구분합니다. 동일netloc 수집·한도·필수/추가 결과·후보 선택은 위 현재 규격이며, 전체 광고 정확도·독립된4종 실사이트 양성·동적 대규모 처리·다른Python/OS·엄격한 공식 시간 준수는 검증 완료가 아닙니다. 현재 이슈·제출 준비 상태는project.md가 기준입니다.
 
-로컬SQLite 이력·검토는 구현되어 있습니다. 사례 검색·RAG·공동 이용 서비스 등 확장은 아래 보류 로드맵으로 관리하며 문서 점검을 새 기능 개발 승인으로 해석하지 않습니다.
+로컬 SQLite 이력·검토는 구현되어 있습니다. 사례 검색·RAG·공동 이용 서비스 등 확장은 아래 보류 로드맵으로 관리합니다.
 
 ### 제출 후보 패키지 구조
 
@@ -334,13 +340,13 @@ content suite의 `prediction_repetition`은 예측의 범주+정확한 source_te
 
 `ready_to_submit=false`와 미완료 서류·서명·별도 PC·접수/독립 검증 항목을 기록합니다. 제출 후보 생성과 실제 제출은 구분합니다. 자동 접수나 임의 개인정보/서명 작성은 하지 않습니다. 소스와 생성법은 BUILD_MANUAL, 남은 최종 확인은 SUBMISSION_CHECKLIST/OTHER_PC_CHECKLIST를 따릅니다.
 
-현재 파일의 보관/삭제 상태와 실제 접수 여부는project.md를 따릅니다. 패키지 생성법 설명이 새 제출 묶음의 존재나 접수를 의미하지 않습니다.
+현재 검증·접수 확인 범위는 project.md를 따릅니다. 패키지 생성법 설명이 새 제출 묶음의 존재나 접수를 의미하지 않습니다.
 
 <a id="future-roadmap"></a>
 
 ## 향후 발전 방향 및 기대효과
 
-2026-10-25 사용자 결정으로 아래 확장은 보류합니다. 현재 로컬 프로그램의 완료 요건이나 즉시 실행할 개발 목록이 아니며, 재개 일정은 정하지 않았습니다. 이미 구현한 SQLite 이력·후보 검토 기능은 유지합니다.
+아래 확장은 보류한 구상이며 현재 구현·검증 범위에 포함하지 않습니다. 재개 일정은 정하지 않았고 이미 구현한 SQLite 이력·후보 검토 기능은 유지합니다. 당시 범위 결정은 개발 이력에 보존했습니다.
 
 서비스 확장의 목표는 여러 담당자가 공공 웹사이트 점검 결과와 처리 이력을 함께 관리하는 것입니다. 브라우저 UI·DB·RAG의 존재만으로 서비스 플랫폼이 되지는 않습니다. 중앙 서버에서 분석할지, 각 PC에서 분석하고 관리 정보만 공유할지도 향후 이용 환경에 맞춰 결정합니다.
 

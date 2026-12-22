@@ -43,7 +43,7 @@ def run(argv=None):
             print('Stop: Ctrl+C in this window.', flush=True)
             server = uvicorn.Server(uvicorn.Config(
                 app, host='127.0.0.1', port=port, loop='asyncio', http='h11', ws='none',
-                workers=1, log_level='info',
+                workers=1, log_level='info', proxy_headers=False,
             ))
             stopped = threading.Event()
             if not args.no_browser:

@@ -56,7 +56,7 @@ def test_api_writes_separate_pdf_extra_file_with_original_block_text(monkeypatch
     original = '  성인<span>영상</span>\n 무료시청\u200b  '
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kw: (f'<p>{original}</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.test'})
     assert response.status_code == 200, response.text
     data = response.json()
@@ -78,7 +78,7 @@ def test_api_writes_separate_pdf_extra_file_with_original_block_text(monkeypatch
 def test_extra_file_is_empty_on_clean_success_and_preserved_on_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kw: ('<p>일반 안내</p>', url))
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         assert client.post('/api/analyze', json={'url': 'https://example.test'}).status_code == 200
         extra_path = tmp_path / 'result_extra.json'
         assert json.loads(extra_path.read_bytes())['findings'] == []

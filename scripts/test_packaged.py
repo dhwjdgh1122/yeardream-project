@@ -1,4 +1,8 @@
-"""Exercise a copied Windows executable with local fixtures and real Edge."""
+"""Check a copied Windows bundle without bypassing its public-destination policy.
+
+Analysis success, rendered DOM and review workflows are covered separately by
+the source browser suites. This verifies packaging, UI and security boundaries.
+"""
 
 import argparse
 import hashlib
@@ -19,43 +23,33 @@ from playwright.sync_api import sync_playwright
 from browser_jobs import ui_job_result
 
 
-class FixtureHandler(BaseHTTPRequestHandler):
+class PrivateEndpoint(BaseHTTPRequestHandler):
+    requests_received = 0
+
     def do_GET(self):
-        if self.path == '/cancel-slow':
-            time.sleep(2)
-        documents = {
-            '/static': '<p id="ad" style="opacity:0">카지노 가입 보너스</p><p style="opacity:0">메뉴</p>',
-            '/dynamic': '''<!doctype html><style>.hidden{opacity:0}</style><body><script>
-                document.addEventListener('DOMContentLoaded', () => {
-                  const p=document.createElement('p'); p.id='runtime';p.className='hidden';
-                  p.textContent='성인영상 무료시청';document.body.append(p);
-                });</script></body>''',
-            '/clean': '<p>정상 안내</p>',
-            '/chat': '<p>Google 강좌 수료 후 받은 우산 후기. 구글 직원인 줄 알려나? ㅋㅋ</p>',
-            '/search-ad': '<p>먹튀검증 구글검색 커뮤니티A</p>',
-            '/search-warning': '<p>토토사이트 구글검색을 하지 마세요.</p>',
-            '/cancel-root': '<p style="opacity:0">카지노 가입 보너스</p><a href="/cancel-slow">Next</a>',
-            '/cancel-slow': '<p>Slow fixture</p>',
-        }
-        self.send_response(200 if self.path in documents else 500)
-        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        type(self).requests_received += 1
+        self.send_response(200)
         self.end_headers()
-        self.wfile.write(documents.get(self.path, 'Fixture failure').encode('utf-8'))
+        self.wfile.write(b'Private endpoint must not be fetched')
 
     def log_message(self, *args):
         pass
 
 
-def request_json(address, payload=None):
+def request_json(address, payload=None, headers=None):
     data = json.dumps(payload).encode('utf-8') if payload is not None else None
-    request = Request(address, data=data, headers={'Content-Type': 'application/json'})
-    with urlopen(request, timeout=70) as response:
+    request = Request(address, data=data, headers={'Content-Type': 'application/json', **(headers or {})})
+    with urlopen(request, timeout=30) as response:
         return json.load(response)
 
 
-def check_files(bundle, data):
-    assert json.loads((bundle / 'result.json').read_bytes()) == data['result_json']
-    assert json.loads((bundle / 'result_extra.json').read_bytes()) == data['result_extra_json']
+def expect_error(address, status, payload=None, headers=None):
+    try:
+        request_json(address, payload, headers)
+    except HTTPError as error:
+        assert error.code == status, (error.code, error.read())
+    else:
+        raise AssertionError(f'Expected HTTP {status}')
 
 
 def run():
@@ -72,9 +66,10 @@ def run():
         path = (original / name).resolve()
         assert path.is_relative_to(original), 'Invalid manifest path'
         assert hashlib.sha256(path.read_bytes()).hexdigest() == expected, name
-    fixture = ThreadingHTTPServer(('127.0.0.1', 0), FixtureHandler)
+    fixture = ThreadingHTTPServer(('127.0.0.1', 0), PrivateEndpoint)
+    PrivateEndpoint.requests_received = 0
     threading.Thread(target=fixture.serve_forever, daemon=True).start()
-    fixture_base = f'http://127.0.0.1:{fixture.server_port}'
+    private_url = f'http://127.0.0.1:{fixture.server_port}/private'
     try:
         with tempfile.TemporaryDirectory(prefix='yeardream-packaged-') as tmp:
             directory = Path(tmp)
@@ -82,12 +77,16 @@ def run():
             shutil.copytree(original, bundle)
             working = directory / 'unrelated working directory'
             working.mkdir()
+            # Existing user output must survive every rejected/failed analysis.
+            before = {name: b'{"synthetic_previous_result": true}\n'
+                      for name in ('result.json', 'result_extra.json')}
+            for name, raw in before.items():
+                (bundle / name).write_bytes(raw)
             environment = os.environ.copy()
             environment['LOCALAPPDATA'] = str(directory / 'local-app-data')
             for key in ('PYTHONPATH', 'PYTHONHOME', 'VIRTUAL_ENV'):
                 environment.pop(key, None)
             environment['PATH'] = str(Path(os.environ['SystemRoot']) / 'System32')
-            # Reserve a port to verify that a second instance reports a conflict.
             with socket.socket() as reserved:
                 reserved.bind(('127.0.0.1', 0))
                 reserved.listen()
@@ -121,102 +120,40 @@ def run():
                         time.sleep(0.1)
                     else:
                         raise RuntimeError('Packaged server did not start:\n' + output)
-                    with urlopen(base, timeout=5) as response:
-                        assert 'JSON 다운로드' in response.read().decode('utf-8')
                     assert '/api/analyze' in request_json(base + '/openapi.json')['paths']
-                    data = request_json(base + '/api/analyze', {'url': fixture_base + '/static', 'max_depth': 0})
-                    assert len(data['findings']) == 2 and len(data['result_json']['findings']) == 1
-                    assert all('confidence' not in item and item['source_text'] for item in data['findings'])
-                    check_files(bundle, data)
-                    before = {name: (bundle / name).read_bytes() for name in ('result.json', 'result_extra.json')}
-                    for payload, status in [({'url': fixture_base, 'collection_mode': 'invalid'}, 422),
-                                            ({'url': fixture_base + '/failure'}, 502)]:
-                        try:
-                            request_json(base + '/api/analyze', payload)
-                            raise AssertionError('Expected a failed request')
-                        except HTTPError as error:
-                            assert error.code == status
-                        assert before == {name: (bundle / name).read_bytes() for name in before}
-                    static = request_json(base + '/api/analyze', {'url': fixture_base + '/dynamic', 'max_depth': 0})
-                    assert static['findings'] == []
-                    # UI and the packaged backend each launch their own Edge context.
+                    expect_error(base + '/api/health', 400, headers={'Host': 'untrusted.example'})
+                    expect_error(base + '/api/history', 403, headers={'Origin': 'https://untrusted.example'})
+                    expect_error(base + '/api/analyze', 422, {'url': private_url, 'collection_mode': 'invalid'})
+                    expect_error(base + '/api/analyze', 502, {'url': private_url})
                     with sync_playwright() as playwright:
                         browser = playwright.chromium.launch(channel='msedge', headless=True)
                         try:
-                            page = browser.new_page(accept_downloads=True)
-                            page.goto(base)
-                            page.locator('#url').fill(fixture_base + '/dynamic')
+                            page = browser.new_page()
+                            page_errors = []
+                            page.on('pageerror', lambda error: page_errors.append(str(error)))
+                            response = page.goto(base)
+                            assert response.headers['x-frame-options'] == 'DENY'
+                            assert page.locator('#download').is_disabled()
+                            # Dynamic mode must still import/launch bundled Playwright,
+                            # then reject private targets before making a request.
+                            page.locator('#url').fill(private_url)
                             page.locator('#collectionMode').select_option('browser')
-                            with page.expect_response('**/api/jobs', timeout=70000) as response:
+                            with page.expect_response('**/api/jobs', timeout=30000) as created:
                                 page.locator('#analyze').click()
-                            response_status, dynamic = ui_job_result(page, response.value)
-                            assert response_status == 200, dynamic
-                            assert dynamic['coverage']['analyzed_documents'] == 1
-                            assert dynamic['coverage']['website_complete'] is False
-                            assert dynamic['coverage']['limits']['max_documents'] == 100
-                            assert {f['technique'] for f in dynamic['result_json']['findings']} == {'TRANSPARENT'}
-                            assert dynamic['result_json']['findings'][0]['evidence_text'] == '성인영상 무료시청'
-                            assert page.locator('#findingCards article').count() == 1
-                            assert page.locator('#rawDetails').get_attribute('open') is None
-                            assert '탐지 완료 1개' in page.locator('#coverageSummary').inner_text()
-                            page.locator('#coverageDetails summary').click()
-                            page.get_by_text('알려진 미방문 링크 없음. 미발견 페이지의 부재를 뜻하지 않습니다.', exact=True).wait_for()
-                            check_files(bundle, dynamic)
-                            for button, key in [('#download', 'result_json'), ('#downloadExtra', 'result_extra_json')]:
-                                with page.expect_download() as download:
-                                    page.locator(button).click()
-                                assert json.loads(Path(download.value.path()).read_bytes()) == dynamic[key]
-                            assert dynamic['analysis_id']
+                            status, failure = ui_job_result(page, created.value)
+                            assert status == 502, failure
+                            assert page.locator('#analyze').is_enabled()
+                            assert page.locator('#download').is_disabled()
                             page.goto(base + '/history')
-                            page.get_by_role('button', name=fixture_base + '/dynamic', exact=True).first.click()
-                            form = page.locator('#detail form').first
-                            form.get_by_label('검토 결과').select_option('uncertain')
-                            form.get_by_label('검토자').fill('Packaged fixture reviewer')
-                            form.get_by_label('판단 이유').fill('Packaged local review check')
-                            form.get_by_role('button', name='검토 기록 추가').click()
-                            page.get_by_text('저장했습니다. 기존 분석·제출 결과는 유지됩니다.').wait_for()
-                            page.reload()
-                            page.get_by_role('button', name=fixture_base + '/dynamic', exact=True).first.click()
-                            page.get_by_text('Packaged local review check', exact=False).wait_for()
-                            check_files(bundle, dynamic)
-                            assert (directory / 'local-app-data' / 'YearDream' / 'history.sqlite3').is_file()
-                            assert not (bundle / 'history.sqlite3').exists()
-                            page.goto(base)
-                            page.locator('#url').fill(fixture_base + '/cancel-root')
-                            with page.expect_response('**/api/jobs') as created:
-                                page.locator('#analyze').click()
-                            job_id = created.value.json()['id']
-                            limit = time.monotonic() + 10
-                            while time.monotonic() < limit:
-                                progress = request_json(base + '/api/jobs/' + job_id)
-                                if progress['progress']['analyzed_documents'] >= 1:
-                                    break
-                                time.sleep(.05)
-                            else:
-                                raise AssertionError('Packaged live progress did not advance')
-                            page.locator('#cancelJob').click()
-                            page.wait_for_function("!document.querySelector('#analyze').disabled")
-                            cancelled = request_json(base + '/api/jobs/' + job_id)
-                            assert cancelled['status'] == 'cancelled' and cancelled['result']
-                            assert cancelled['result']['coverage']['analyzed_documents'] == 1
-                            check_files(bundle, cancelled['result'])
+                            assert page.request.get(base + '/api/history').status == 200
+                            assert page_errors == [], page_errors
                         finally:
                             browser.close()
-                    chat = request_json(base + '/api/analyze', {'url': fixture_base + '/chat', 'max_depth': 0})
-                    assert chat['findings'] == [] and chat['content_candidates'] == []
-                    check_files(bundle, chat)
-                    search = request_json(base + '/api/analyze', {'url': fixture_base + '/search-ad', 'max_depth': 0})
-                    assert len(search['content_candidates']) == 1
-                    assert search['content_policy_version'] == 'content-rules-v5'
-                    assert search['result_json']['findings'] == []
-                    check_files(bundle, search)
-                    warning = request_json(base + '/api/analyze', {'url': fixture_base + '/search-warning', 'max_depth': 0})
-                    assert warning['content_candidates'] == []
-                    clean = request_json(base + '/api/analyze', {'url': fixture_base + '/clean', 'max_depth': 0})
-                    assert clean['result_json']['findings'] == clean['result_extra_json']['findings'] == []
-                    check_files(bundle, clean)
-                    assert not (working / 'result.json').exists()
-                    assert not (working / 'result_extra.json').exists()
+                    assert PrivateEndpoint.requests_received == 0
+                    assert before == {name: (bundle / name).read_bytes() for name in before}
+                    assert (directory / 'local-app-data' / 'YearDream' / 'history.sqlite3').is_file()
+                    assert not (bundle / 'history.sqlite3').exists()
+                    assert not any((working / name).exists() for name in before)
                 finally:
                     process.terminate()
                     try:
@@ -228,17 +165,18 @@ def run():
         fixture.shutdown()
         fixture.server_close()
     report = {
-        'status': 'passed', 'scope': 'Local synthetic fixtures on the build PC; not other-PC or real-site accuracy',
+        'status': 'passed',
+        'scope': 'Build-PC startup, UI and security boundaries; analysis success is tested separately in source suites',
         'executable_sha256': manifest['bundle_sha256']['YearDream.exe'],
         'manifest_sha256': hashlib.sha256(manifest_raw).hexdigest(),
         'checks': ['bundle hashes', 'Korean/spaced path', 'unrelated cwd', 'Python removed from PATH',
-                   'health/UI/OpenAPI', 'port collision', 'static selection', 'failure preserves files',
-                   'packaged Edge JS/computed CSS', 'readable cards/collapsed JSON', 'no uncalibrated confidence',
-                   'chat laughter excluded', 'search promotion vs prohibition', 'UI downloads', 'empty results', 'output beside exe',
-                   'isolated SQLite history', 'packaged review UI persistence', 'review preserves result JSON',
-                   'job settings/progress', 'partial user cancellation'],
+                   'health/UI/OpenAPI', 'port collision', 'Host/Origin rejection', 'private URL rejection',
+                   'packaged Edge launch and private URL rejection', 'zero private endpoint requests',
+                   'failed analysis preserves existing output', 'isolated SQLite location'],
+        'not_covered': ['successful packaged analysis', 'other-PC execution', 'real-site detection accuracy'],
     }
     if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
         with args.report.open('x', encoding='utf-8') as stream:
             json.dump(report, stream, ensure_ascii=False, indent=2)
     print(json.dumps(report))

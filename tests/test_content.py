@@ -66,7 +66,7 @@ def test_content_api_keeps_plain_ads_out_of_four_technique_json(monkeypatch, tmp
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kwargs: (
         '<p id="gamble">토토사이트 가입 보너스</p><p id="adult">야동 무료시청</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.test'})
     assert response.status_code == 200, response.text
     data = response.json()
@@ -87,7 +87,7 @@ def test_content_timeout_does_not_publish_half_a_page(monkeypatch, tmp_path):
     extra_output = tmp_path / 'result_extra.json'
     extra_output.write_text('previous extra', encoding='utf-8')
     monkeypatch.setattr(main, 'result_path', output)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.test'})
     assert response.status_code == 504
     assert output.read_text(encoding='utf-8') == 'previous'
@@ -99,7 +99,7 @@ def test_repeated_frame_content_candidates_stay_distinct(monkeypatch, tmp_path):
         '<iframe src="/frame"></iframe><iframe src="/frame"></iframe>' if not url.endswith('/frame')
         else '<p style="opacity:0">카지노 가입 보너스</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.test'})
     data = response.json()
     assert len(data['content_candidates']) == len(data['findings']) == 2

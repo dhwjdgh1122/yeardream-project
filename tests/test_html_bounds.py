@@ -1,7 +1,13 @@
 import httpx
 import pytest
 
-from backend.app import crawler
+from backend.app import crawler, network_policy
+
+
+@pytest.fixture(autouse=True)
+def public_mock_dns(monkeypatch):
+    # MockTransport owns HTTP; do not make real DNS queries for synthetic URLs.
+    monkeypatch.setattr(network_policy, '_resolve_addresses', lambda *args: ['8.8.8.8'])
 
 CLIENT = httpx.Client
 

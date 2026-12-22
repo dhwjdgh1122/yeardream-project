@@ -41,15 +41,15 @@ def safe_file(root, name):
 def include_source(name):
     parts = PurePosixPath(name).parts
     if not parts or any(part.startswith('.') for part in parts):
-        return name == '.gitignore'
+        return name in {'.gitignore', '.github/workflows/ci.yml', '.github/dependabot.yml'}
     if any(part.lower() in {'__pycache__', 'node_modules', 'build', 'dist', 'venv'} for part in parts):
         return False
     if PurePosixPath(name).name.lower() in {'result.json', 'result_extra.json'}:
         return False
     if len(parts) == 1:
-        return name == 'run_app.py' or name.endswith('.md') or (
+        return name in {'run_app.py', 'LICENSE'} or name.endswith('.md') or (
             name.startswith(('requirements', 'constraints')) and name.endswith('.txt'))
-    return parts[0] in {'backend', 'frontend', 'scripts', 'tests', 'docs'} and PurePosixPath(name).suffix.lower() in {
+    return parts[0] in {'backend', 'frontend', 'scripts', 'tests', 'docs', 'examples'} and PurePosixPath(name).suffix.lower() in {
         '.py', '.js', '.cjs', '.html', '.css', '.json', '.md', '.txt', '.svg', '.png', '.jpg', '.jpeg', '.webp',
     }
 

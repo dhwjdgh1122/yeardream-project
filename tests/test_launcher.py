@@ -46,6 +46,7 @@ def test_launcher_reserves_loopback_and_reports_output(monkeypatch, tmp_path):
     class Server:
         def __init__(self, config):
             assert config.host == '127.0.0.1' and config.workers == 1
+            assert config.proxy_headers is False
         def run(self, sockets):
             observed.append(sockets[0].getsockname())
     monkeypatch.setattr(run_app.uvicorn, 'Server', Server)

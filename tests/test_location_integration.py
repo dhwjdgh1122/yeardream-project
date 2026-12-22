@@ -26,7 +26,7 @@ def test_locations_survive_crawl_api_result_and_file(monkeypatch, tmp_path):
     monkeypatch.setattr(crawler, 'fetch_html', fetch)
     output = tmp_path / 'result.json'
     monkeypatch.setattr(main, 'result_path', output)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com'})
     assert response.status_code == 200, response.text
     data = response.json()
@@ -62,7 +62,7 @@ def test_total_crawl_failure_is_not_an_empty_success_or_file_overwrite(monkeypat
     output = tmp_path / 'result.json'
     output.write_text('previous result', encoding='utf-8')
     monkeypatch.setattr(main, 'result_path', output)
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com'})
     assert response.status_code == 502
     assert 'result_json' not in response.json()
@@ -73,7 +73,7 @@ def test_analysis_reports_crawl_limits(monkeypatch, tmp_path):
     monkeypatch.setattr(crawler, 'fetch_html', lambda url, **kwargs: (
         ''.join(f'<iframe src="/frame{i}"></iframe>' for i in range(10)) if url.endswith('.com') else '<p>Clean</p>', url))
     monkeypatch.setattr(main, 'result_path', tmp_path / 'result.json')
-    with TestClient(main.app) as client:
+    with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/analyze', json={'url': 'https://example.com'})
     assert response.status_code == 200
     assert response.json()['warnings']
