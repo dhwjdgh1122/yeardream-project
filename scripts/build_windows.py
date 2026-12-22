@@ -38,9 +38,10 @@ def run():
     bundle = output / 'YearDream'
     for name in ('USER_MANUAL.md', 'BUILD_MANUAL.md'):
         shutil.copy2(root / 'docs' / name, bundle / name)
+    shutil.copy2(root / 'LICENSE', bundle / 'LICENSE')
     packages = ('pyinstaller', 'pyinstaller-hooks-contrib', 'playwright', 'fastapi', 'uvicorn',
                 'httpx', 'beautifulsoup4', 'html5lib', 'pydantic')
-    source_paths = [root / 'run_app.py', *sorted((root / 'backend/app').glob('*.py')),
+    source_paths = [root / 'run_app.py', root / 'LICENSE', *sorted((root / 'backend/app').glob('*.py')),
                     root / 'backend/app/rendered_snapshot.js', *sorted((root / 'frontend/static').rglob('*')),
                     root / 'scripts/build_windows.py', root / 'requirements-build.txt',
                     root / 'constraints-windows-py314.txt', root / 'requirements.txt', root / 'requirements-browser.txt']

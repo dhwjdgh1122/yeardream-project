@@ -13,12 +13,12 @@ OFFLINE_MODULES = {
     'backend/app/evaluation.py', 'backend/app/review.py',
     'backend/app/validation_suite.py', 'backend/app/review_inventory.py',
 }
-REQUIRED_SOURCE = {'run_app.py', 'backend/app/main.py', 'frontend/static/index.html',
+REQUIRED_SOURCE = {'LICENSE', 'run_app.py', 'backend/app/main.py', 'frontend/static/index.html',
                    'requirements.txt', 'requirements-browser.txt', 'requirements-build.txt',
                    'requirements-dev.txt', 'constraints-windows-py314.txt',
                    'scripts/build_windows.py', 'docs/USER_MANUAL.md', 'docs/BUILD_MANUAL.md',
                    'docs/SUBMISSION_CHECKLIST.md', 'docs/OTHER_PC_CHECKLIST.md'}
-REQUIRED_RUNTIME = {'YearDream.exe', '_internal/frontend/static/index.html',
+REQUIRED_RUNTIME = {'LICENSE', 'YearDream.exe', '_internal/frontend/static/index.html',
                     '_internal/backend/app/rendered_snapshot.js'}
 REFERENCE_PDF = '공공 웹사이트 불법광고 탐지 도구 개발 공모전 모집요강.pdf'
 REFERENCE_SHA256 = '69d72dee6058d59f7799454a9460f190f9466e9dd991ce4980415919b84605b6'
@@ -77,7 +77,7 @@ def assemble(root, bundle, validation_path, output, source_names, revision):
         raise ValueError('Validation report is not a passed report for this build manifest')
     expected = manifest['bundle_sha256']
     if not REQUIRED_RUNTIME <= expected.keys():
-        raise ValueError('Runtime executable or bundled UI/style assets are missing')
+        raise ValueError('Runtime executable, license or bundled UI/style assets are missing')
     runtime = {}
     for name, sha in expected.items():
         raw = safe_file(bundle, name).read_bytes()
